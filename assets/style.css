@@ -1,0 +1,22 @@
+.dash-slider-track {
+    background-color: #ddd !important;
+    height: 6px;
+}
+.dash-slider-range {
+    background-color: #f4882d !important;
+}
+.dash-slider-thumb {
+    width: 16px;
+    height: 16px;
+    background-color: #fff;
+    border: 2px solid #f4882d !important;
+    border-radius: 50%;
+}
+.dash-slider-thumb:hover,
+.dash-slider-thumb:focus {
+    border-color: #eea970 !important;
+}
+.dash-slider-mark {
+    color: #666;
+    font-size: 12px;
+}
