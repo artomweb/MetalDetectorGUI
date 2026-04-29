@@ -12,7 +12,7 @@ from pyrpl import Pyrpl
 import time
 
 
-HOSTNAME = "192.168.40.9"
+HOSTNAME = "rp-f0ab1c.local"
 
 CALIBRATION_TO_UV = 2.0388e3
 
