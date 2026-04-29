@@ -12,9 +12,10 @@ from pyrpl import Pyrpl
 import time
 
 
-HOSTNAME = "192.168.40.9"
+HOSTNAME = "rp-f0ab1c.local"
 
-CALIBRATION_TO_UV = 2.0388e3
+CALIBRATION_TO_UV = 1
+# CALIBRATION_TO_UV = 2.0388e3
 
 
 p = Pyrpl(config="", hostname=HOSTNAME, gui=False)
@@ -31,7 +32,7 @@ iq.setup(
 )
 
 iq._na_sleepcycles = 0
-iq._na_averages = 0.1 / 8e-9
+iq._na_averages = 0.01 / 8e-9
 
 print("IQ module configured")
 
@@ -41,30 +42,21 @@ lock = threading.Lock()
 
 
 def take_measurement(freq, samples=5, gain=16000):
-    print(
-        f"Setting frequency to {freq} kHz and taking {samples} samples with gain {gain}"
-    )
-
     iq.frequency = freq * 1e3
     na_averages = iq._na_averages
-
-    # time.sleep(0.01)
-
     mags = []
     phases = []
 
     for _ in range(samples):
+        # The hardware sleep time logic
         time.sleep(na_averages * 8e-9)
         signal = iq._nadata_total / na_averages
         volt_signal = signal / (2**13)
 
-        # Calculate raw uV at the Red Pitaya
-        mag_rp_uv = np.abs(volt_signal) * CALIBRATION_TO_UV
+        mag_rp_uv = np.abs(volt_signal) #* CALIBRATION_TO_UV
+        # mag_coil_uv = mag_rp_uv / gain
 
-        # DIVIDE by the gain to show the value at the coil
-        mag_coil_uv = mag_rp_uv / gain
-
-        mags.append(mag_coil_uv)
+        mags.append(mag_rp_uv)
         phases.append(np.angle(signal, deg=True) % 360)
 
     return float(np.mean(mags)), float(np.mean(phases))
@@ -73,6 +65,7 @@ def take_measurement(freq, samples=5, gain=16000):
 app = dash.Dash(external_stylesheets=[dbc.themes.SPACELAB])
 app.layout = dbc.Container(
     [
+        dcc.Interval(id="auto-stepper", interval=800, n_intervals=0, disabled=True),
         dbc.Row([html.H2("Modular Metal Detector", className="text-center my-4")]),
         dbc.Row(
             [
@@ -306,6 +299,97 @@ def toggle_buttons(exp_data):
     
     return is_disabled, has_no_measurements
 
+@app.callback(
+    [Output("auto-stepper", "disabled"),
+     Output("start-btn", "children"),
+     Output("start-btn", "color")],
+    [Input("start-btn", "n_clicks")],
+    [State("auto-stepper", "disabled")],
+    prevent_initial_call=True
+)
+def toggle_loop(n, is_disabled):
+    if is_disabled:
+        return False, "Stop Experiment", "danger"
+    else:
+        return True, "Start Experiment", "success"
+    
+@app.callback(
+[Output("experiment-store", "data"),
+    Output("mag-plot", "figure"),
+    Output("phase-plot", "figure"),
+    Output("active-experiment-display", "children"),
+    Output("number-measurements-display", "children")],
+[Input("auto-stepper", "n_intervals"),
+    Input("measure-btn", "n_clicks"),
+    Input("start-btn", "n_clicks")],
+[State("experiment-name", "value"),
+    State("experiment-store", "data"),
+    State("sample-count", "value"),
+    State({"type": "freq-input", "index": ALL}, "value"),
+    State("diff-amp-gain-input", "value")],
+prevent_initial_call=True
+)
+
+def handle_measurement_cycle(n_int, n_meas, n_start, name_input, exp_data, samples, freq_list, amp_gain):
+    trigger = ctx.triggered_id
+    gain_val = float(amp_gain) if amp_gain is not None else 16000.0
+
+    # 1. Initialize new experiment if Start was just clicked and store is empty
+    if trigger == "start-btn":
+        # If we are stopping, just return current data
+        if n_start % 2 == 0: 
+            return dash.no_update
+        
+        current_name = name_input if name_input else f"Exp_{int(time.time())}"
+        return (
+            {"id": str(uuid.uuid4()), "name": current_name, "measurements": []},
+            go.Figure(), go.Figure(), current_name, "0"
+        )
+
+    # 2. Measurement Logic (triggered by Interval OR Manual Button)
+    if trigger == "auto-stepper" or trigger == "measure-btn":
+        if not exp_data or exp_data.get("id") is None:
+            return dash.no_update
+
+        active_freqs = [float(f) for f in freq_list if f is not None]
+        if not active_freqs:
+            return dash.no_update
+
+        measurements = list(exp_data.get("measurements", []))
+        existing_batches = [m.get("batch", 0) for m in measurements]
+        current_batch_index = max(existing_batches) + 1 if existing_batches else 1
+
+        for f in active_freqs:
+            mag, phase = take_measurement(freq=f, samples=samples, gain=gain_val)
+            measurements.append({
+                "batch": current_batch_index,
+                "frequency": f,
+                "magnitude": mag,
+                "phase": phase,
+            })
+
+        new_exp_data = dict(exp_data)
+        new_exp_data["measurements"] = measurements
+
+        # Update Plots
+        df = pd.DataFrame(measurements)
+        mag_fig = go.Figure()
+        phase_fig = go.Figure()
+
+        for f in df["frequency"].unique():
+            df_f = df[df["frequency"] == f]
+            mag_fig.add_trace(go.Scatter(x=df_f["batch"], y=df_f["magnitude"], name=f"{f}kHz", mode='lines+markers'))
+            phase_fig.add_trace(go.Scatter(x=df_f["batch"], y=df_f["phase"], name=f"{f}kHz", mode='lines+markers'))
+
+        mag_fig.update_layout(title="Magnitude (uV)", template="plotly_white", xaxis_title="Step")
+        phase_fig.update_layout(title="Phase (Deg)", template="plotly_white", xaxis_title="Step")
+
+        return (
+            new_exp_data, mag_fig, phase_fig, 
+            new_exp_data["name"], str(current_batch_index)
+        )
+
+    return dash.no_update
 
 @app.callback(
     Output("freq-input-container", "children"),
@@ -381,112 +465,6 @@ def update_amplitude(amp):
     iq.amplitude = new_amp
     return new_amp
 
-
-@app.callback(
-    Output("experiment-store", "data"),
-    Output("mag-plot", "figure"),
-    Output("phase-plot", "figure"),
-    Output("active-experiment-display", "children"),
-    Output("number-measurements-display", "children"),
-    Input("start-btn", "n_clicks"),
-    Input("measure-btn", "n_clicks"),
-    State("experiment-name", "value"),
-    State("experiment-store", "data"),
-    State("sample-count", "value"),
-    State({"type": "freq-input", "index": ALL}, "value"),
-    State("diff-amp-gain-input", "value"),
-    prevent_initial_call=True,
-)
-def handle_experiment_logic(
-    start_clicks, measure_clicks, name_input, exp_data, samples, freq_list, amp_gain
-):
-    triggered_id = ctx.triggered_id
-
-    print("RAW amp_gain from UI:", amp_gain, type(amp_gain))
-    gain_val = float(amp_gain) if amp_gain is not None else 16000.0
-
-    if triggered_id == "start-btn":
-        current_name = name_input if name_input else "unnamed_experiment"
-        return (
-            {"id": str(uuid.uuid4()), "name": current_name, "measurements": []},
-            go.Figure(),
-            go.Figure(),
-            current_name,
-            "0",
-        )
-
-    elif triggered_id == "measure-btn":
-        if not exp_data:
-            return (
-                dash.no_update,
-                dash.no_update,
-                dash.no_update,
-                dash.no_update,
-                dash.no_update,
-            )
-
-        active_freqs = [min(float(f), 1000) for f in freq_list if f is not None]
-        if not active_freqs:
-            return (
-                dash.no_update,
-                dash.no_update,
-                dash.no_update,
-                dash.no_update,
-                dash.no_update,
-            )
-
-        measurements = list(exp_data.get("measurements", []))
-        existing_batches = [m.get("batch", 0) for m in measurements]
-        current_batch_index = max(existing_batches) + 1 if existing_batches else 1
-
-        for f in active_freqs:
-            mag, phase = take_measurement(freq=f, samples=samples, gain=gain_val)
-            measurements.append(
-                {
-                    "batch": current_batch_index,
-                    "frequency": f,
-                    "magnitude": mag,
-                    "phase": phase,
-                }
-            )
-
-        new_exp_data = dict(exp_data)
-        new_exp_data["measurements"] = measurements
-
-        mag_fig = go.Figure()
-        phase_fig = go.Figure()
-
-        df = pd.DataFrame(measurements)
-        if not df.empty:
-            for f in df["frequency"].unique():
-                df_f = df[df["frequency"] == f]
-                mag_fig.add_trace(
-                    go.Scatter(x=df_f["batch"], y=df_f["magnitude"], name=f"{f}kHz")
-                )
-                phase_fig.add_trace(
-                    go.Scatter(x=df_f["batch"], y=df_f["phase"], name=f"{f}kHz")
-                )
-
-        mag_fig.update_layout(
-            title="Magnitude (uV)",
-            template="plotly_white",
-            xaxis_title="Measurement Step",
-        )
-        phase_fig.update_layout(
-            title="Phase (Degrees)",
-            template="plotly_white",
-            xaxis_title="Measurement Step",
-        )
-
-        return (
-            new_exp_data,
-            mag_fig,
-            phase_fig,
-            new_exp_data["name"],
-            str(current_batch_index),
-        )
-
-    return dash.no_update
 
 
 @app.callback(
