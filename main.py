@@ -48,7 +48,6 @@ def take_measurement(freq, samples=5, gain=16000):
     phases = []
 
     for _ in range(samples):
-        # The hardware sleep time logic
         time.sleep(na_averages * 8e-9)
         signal = iq._nadata_total / na_averages
         volt_signal = signal / (2**13)
@@ -69,10 +68,8 @@ app.layout = dbc.Container(
         dbc.Row([html.H2("Modular Metal Detector", className="text-center my-4")]),
         dbc.Row(
             [
-                # Left Column: Controls (4 units wide)
                 dbc.Col(
                     [
-                        # Card 1: Instrument Settings
                         dbc.Card(
                             [
                                 dbc.CardHeader("Metal Detector Controls"),
@@ -173,7 +170,6 @@ app.layout = dbc.Container(
                             ],
                             className="mb-4",
                         ),
-                        # Card 2: Experiment Metadata
                         dbc.Card(
                             [
                                 dbc.CardHeader("Experiment"),
@@ -271,7 +267,6 @@ app.layout = dbc.Container(
                     ],
                     md=4,
                 ),
-                # Right Column: Graphs (8 units wide)
                 dbc.Col(
                     [
                         dcc.Graph(id="mag-plot", style={"height": "40vh"}),
@@ -334,7 +329,6 @@ def handle_measurement_cycle(n_int, n_meas, n_start, name_input, exp_data, sampl
     trigger = ctx.triggered_id
     gain_val = float(amp_gain) if amp_gain is not None else 16000.0
 
-    # 1. Initialize new experiment if Start was just clicked and store is empty
     if trigger == "start-btn":
         # If we are stopping, just return current data
         if n_start % 2 == 0: 
@@ -346,7 +340,6 @@ def handle_measurement_cycle(n_int, n_meas, n_start, name_input, exp_data, sampl
             go.Figure(), go.Figure(), current_name, "0"
         )
 
-    # 2. Measurement Logic (triggered by Interval OR Manual Button)
     if trigger == "auto-stepper" or trigger == "measure-btn":
         if not exp_data or exp_data.get("id") is None:
             return dash.no_update
