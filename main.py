@@ -58,13 +58,11 @@ def take_measurement(freq, samples=5, gain=16000):
         signal = iq._nadata_total / na_averages
         volt_signal = signal / (2**13)
 
-        # Calculate raw uV at the Red Pitaya
-        mag_rp_uv = np.abs(volt_signal) * CALIBRATION_TO_UV
+        mag_rp_uv = np.abs(volt_signal) #* CALIBRATION_TO_UV
 
-        # DIVIDE by the gain to show the value at the coil
-        mag_coil_uv = mag_rp_uv / gain
+        # mag_coil_uv = mag_rp_uv / gain
 
-        mags.append(mag_coil_uv)
+        mags.append(volt_signal)
         phases.append(np.angle(signal, deg=True) % 360)
 
     return float(np.mean(mags)), float(np.mean(phases))
@@ -76,10 +74,8 @@ app.layout = dbc.Container(
         dbc.Row([html.H2("Modular Metal Detector", className="text-center my-4")]),
         dbc.Row(
             [
-                # Left Column: Controls (4 units wide)
                 dbc.Col(
                     [
-                        # Card 1: Instrument Settings
                         dbc.Card(
                             [
                                 dbc.CardHeader("Metal Detector Controls"),
@@ -104,7 +100,6 @@ app.layout = dbc.Container(
                                             debounce=True,
                                             className="mb-3",
                                         ),
-                                        # Inside the Hardware Controls Card Body:
                                         html.Div(
                                             [
                                                 html.Label("Frequencies (kHz):"),
@@ -180,7 +175,6 @@ app.layout = dbc.Container(
                             ],
                             className="mb-4",
                         ),
-                        # Card 2: Experiment Metadata
                         dbc.Card(
                             [
                                 dbc.CardHeader("Experiment"),
@@ -248,7 +242,6 @@ app.layout = dbc.Container(
                             ],
                             className="mb-4",
                         ),
-                        # Status Card
                         dbc.Card(
                             [
                                 dbc.CardBody(
@@ -278,7 +271,6 @@ app.layout = dbc.Container(
                     ],
                     md=4,
                 ),
-                # Right Column: Graphs (8 units wide)
                 dbc.Col(
                     [
                         dcc.Graph(id="mag-plot", style={"height": "40vh"}),
